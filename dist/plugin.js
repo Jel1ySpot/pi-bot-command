@@ -151,64 +151,133 @@ function f(e, t) {
 	if (r < t.length) throw new u("位置参数过多");
 	return Object.freeze(n);
 }
-function p(e, t) {
-	let { event: n } = e, r = new Map(t.options.flatMap((e) => e.flags.map((t) => [t, e]))), { args: i, flags: a } = e.read((e) => !!r.get(e)?.value, t.parameters.findIndex((e) => e.type === "text"));
-	if (a.some(({ flag: e, value: t }) => (e === "-h" || e === "--help") && t === !0)) return l(n.prefix, t);
-	let o = Object.create(null);
-	for (let { flag: e, value: t } of a) {
-		let n = r.get(e);
-		if (!n) throw new u("未知选项 " + e);
-		let i = n.value;
+function p(e) {
+	return {
+		definition: e,
+		lookup: new Map(e.options.flatMap((e) => e.flags.map((t) => [t, e]))),
+		textIndex: e.parameters.findIndex((e) => e.type === "text")
+	};
+}
+function m(e, { definition: t, lookup: n, textIndex: r }) {
+	let { event: i } = e, { args: a, flags: o } = e.read((e) => !!n.get(e)?.value, r);
+	if (o.some(({ flag: e, value: t }) => (e === "-h" || e === "--help") && t === !0)) return l(i.prefix, t);
+	let s = Object.create(null);
+	for (let { flag: e, value: t } of o) {
+		let r = n.get(e);
+		if (!r) throw new u("未知选项 " + e);
+		let i = r.value;
 		if (!i) {
 			if (typeof t != "boolean") throw new u(e + " 是开关，不接受参数");
-			o[n.key] = t;
-		} else if (typeof t == "string") o[n.key] = d(i, t);
-		else if (t && !i.required) o[n.key] = !0;
+			s[r.key] = t;
+		} else if (typeof t == "string") s[r.key] = d(i, t);
+		else if (t && !i.required) s[r.key] = !0;
 		else throw new u(e + " 需要参数 " + i.name);
 	}
 	return Object.freeze({
-		...n,
+		...i,
 		name: t.name,
 		definition: t,
-		args: f(t.parameters, i),
-		options: Object.freeze(o)
+		args: f(t.parameters, a),
+		options: Object.freeze(s)
 	});
 }
-function m(e, t) {
-	let { event: n } = e, { prefix: r, name: i } = n, a = /* @__PURE__ */ new Map();
-	for (let e of t) for (let t of [e.name, ...e.aliases]) a.set(t, a.has(t) ? null : e);
-	for (let e of [s.name, ...s.aliases]) a.set(e, s);
-	let o = a.get(i);
-	if (o === void 0) return n;
-	let d = (e) => "指令名冲突：" + e;
-	if (!o) return d(i);
-	try {
-		let n = p(e, o);
-		if (typeof n == "string" || o !== s) return n;
-		let i = n.args[0];
-		if (typeof i == "string") {
-			let e = a.get(i);
-			return e === null ? d(i) : e ? l(r, e) : "未找到指令：" + i;
-		}
-		let c = ["可用指令："], u = /* @__PURE__ */ new Set([s.name, ...t.map((e) => e.name)]);
-		for (let e of [...u].sort()) {
-			let t = a.get(e);
-			c.push(t ? r + e + (t.description ? "  " + t.description : "") : d(e));
-		}
-		return c.push("发送 " + r + "help 指令名 查看详细用法。"), c.join("\n");
-	} catch (e) {
-		if (!(e instanceof u)) throw e;
-		return e.message + "\n用法：" + c(r, o) + "\n查看帮助：" + r + "help " + i;
+function h(e) {
+	let t = /* @__PURE__ */ new Map(), n = /* @__PURE__ */ new Set([s.name]);
+	for (let r of e) {
+		let e = p(r);
+		n.add(r.name);
+		for (let n of [r.name, ...r.aliases]) t.set(n, t.has(n) ? null : e);
 	}
+	let r = p(s);
+	for (let e of [s.name, ...s.aliases]) t.set(e, r);
+	let i = [...n].sort(), a = (e) => "指令名冲突：" + e;
+	return (e) => {
+		let { event: n } = e, { prefix: r, name: o } = n, d = t.get(o);
+		if (d === void 0) return n;
+		if (!d) return a(o);
+		let { definition: f } = d;
+		try {
+			let n = m(e, d);
+			if (typeof n == "string" || f !== s) return n;
+			let o = n.args[0];
+			if (typeof o == "string") {
+				let e = t.get(o);
+				return e === null ? a(o) : e ? l(r, e.definition) : "未找到指令：" + o;
+			}
+			let c = ["可用指令："];
+			for (let e of i) {
+				let n = t.get(e)?.definition;
+				c.push(n ? r + e + (n.description ? "  " + n.description : "") : a(e));
+			}
+			return c.push("发送 " + r + "help 指令名 查看详细用法。"), c.join("\n");
+		} catch (e) {
+			if (!(e instanceof u)) throw e;
+			return e.message + "\n用法：" + c(r, f) + "\n查看帮助：" + r + "help " + o;
+		}
+	};
+}
+// src/lifecycle.ts
+function g(e) {
+	let t = e.events?.register("command.collect");
+	if (!t?.emitTo || !t.subscribers) throw Error("请更新 Pi Bot 宿主以支持事件定向发送");
+	let n = /* @__PURE__ */ new Map(), r = /* @__PURE__ */ new Map(), a = h(r.keys());
+	async function s(s, c) {
+		if (n.has(s)) return;
+		let l = new AbortController(), u = /* @__PURE__ */ new Map(), d = !0, f = !1, p;
+		function m() {
+			if (n.get(s) === m && (n.delete(s), p?.removeEventListener("abort", m), l.abort(), f && !e.signal.aborted)) {
+				for (let e of u.keys()) r.delete(e);
+				a = h(r.keys());
+			}
+		}
+		n.set(s, m);
+		function g(e, t) {
+			if (!d || e !== s || l.signal.aborted) throw Error("指令注册作用域无效");
+			if (t) {
+				if (t.throwIfAborted(), p && p !== t) throw Error("指令作用域不一致");
+				p || (p = t, t.addEventListener("abort", m, { once: !0 }));
+			}
+		}
+		let _ = Object.assign((e, t, n) => (g(e.id, e.signal), o(u, {
+			id: s,
+			signal: l.signal
+		}, t, n)), { register(e, t) {
+			g(e.owner, t), u.set(e, { signal: l.signal });
+		} }), v = AbortSignal.any([c, l.signal]);
+		try {
+			if (await t.emitTo(s, _, v), v.throwIfAborted(), !u.size) return;
+			for (let [e, t] of u) i(e), Object.freeze(t);
+			let e = h([...r.keys(), ...u.keys()]);
+			for (let [e, t] of u) r.set(e, t);
+			a = e, f = !0;
+		} catch {
+			!v.aborted && !e.signal.aborted && console.warn("指令注册失败", s);
+		} finally {
+			d = !1, f || m();
+		}
+	}
+	return e.on("plugin.started", async ({ id: n }, r) => {
+		if (r.origin !== "$runtime") return;
+		let i = t.subscribers();
+		n === e.id ? await Promise.all(i.map((e) => s(e, r.signal))) : i.includes(n) && await s(n, r.signal);
+	}), e.on("plugin.stopping", ({ id: e }, t) => {
+		t.origin === "$runtime" && n.get(e)?.();
+	}), e.dispose(() => {
+		for (let e of n.values()) e();
+		r.clear(), a = h(r.keys());
+	}), {
+		resolve: (e) => a(e),
+		binding: (e) => r.get(e)
+	};
 }
 // src/parse.ts
-var h = /* @__PURE__ */ new Map([
+var _ = /* @__PURE__ */ new Map([
 	["\"", "\""],
 	["'", "'"],
 	["“", "”"],
 	["‘", "’"]
 ]);
-function g(e) {
+function v(e) {
 	if (!e.segments) return [e.text];
 	let t = [];
 	for (let n of e.segments) {
@@ -217,7 +286,7 @@ function g(e) {
 	}
 	return t;
 }
-function _(e, t) {
+function y(e, t) {
 	let n = "", r = !1, i = !1, a;
 	function o() {
 		r && t.push({
@@ -234,13 +303,13 @@ function _(e, t) {
 		else if (/\s/.test(s)) {
 			o();
 			continue;
-		} else h.has(s) && (!r || n.endsWith("=")) ? (r || (i = !0), a = h.get(s)) : n += s;
+		} else _.has(s) && (!r || n.endsWith("=")) ? (r || (i = !0), a = _.get(s)) : n += s;
 		r = !0;
 	}
 	return o(), !a;
 }
-var v = /^(?:--([\p{L}_][\p{L}\p{N}_.-]*)|-([a-zA-Z]+))(?:=([\s\S]*))?$/u;
-function y(e, t, n = -1) {
+var b = /^(?:--([\p{L}_][\p{L}\p{N}_.-]*)|-([a-zA-Z]+))(?:=([\s\S]*))?$/u;
+function x(e, t, n = -1) {
 	let r = [], i = [], a = !1;
 	for (let o = 0; o < e.length; o++) {
 		let { value: s, literal: c } = e[o];
@@ -252,7 +321,7 @@ function y(e, t, n = -1) {
 			a = !0;
 			continue;
 		}
-		let l = v.exec(s);
+		let l = b.exec(s);
 		if (!l) {
 			r.push(s);
 			continue;
@@ -271,7 +340,7 @@ function y(e, t, n = -1) {
 			value: !0
 		});
 		let m = e[o + 1];
-		f === void 0 ? t(p) && m && typeof m.value == "string" && (m.literal || m.value !== "--" && !v.test(m.value)) ? (i.push({
+		f === void 0 ? t(p) && m && typeof m.value == "string" && (m.literal || m.value !== "--" && !b.test(m.value)) ? (i.push({
 			flag: p,
 			value: m.value
 		}), o++) : i.push({
@@ -287,11 +356,11 @@ function y(e, t, n = -1) {
 		flags: i
 	};
 }
-function b(e) {
+function S(e) {
 	return e.replace(/^--?/, "");
 }
-function x(e, t) {
-	let n = g(e), r = n[0];
+function C(e, t) {
+	let n = v(e), r = n[0];
 	if (typeof r != "string") return;
 	let i = t.find((e) => r.startsWith(e));
 	if (!i) return;
@@ -303,10 +372,10 @@ function x(e, t) {
 		value: e,
 		literal: !0
 	});
-	else if (!_(e, c)) return;
-	let l = (e, t) => y(c, e, t), u = (...e) => {
-		let t = new Set(e), { args: n, flags: r } = l((e) => t.has(b(e))), i = Object.create(null);
-		for (let { flag: e, value: t } of r) i[b(e)] = t;
+	else if (!y(e, c)) return;
+	let l = (e, t) => x(c, e, t), u = (...e) => {
+		let t = new Set(e), { args: n, flags: r } = l((e) => t.has(S(e))), i = Object.create(null);
+		for (let { flag: e, value: t } of r) i[S(e)] = t;
 		return {
 			args: Object.freeze(n),
 			options: Object.freeze(i)
@@ -326,34 +395,22 @@ function x(e, t) {
 	};
 }
 // src/index.ts
-var S = { setup(e) {
-	let t = String(e.values.prefix).split(/\r?\n/).map((e) => e.trim()).filter(Boolean).sort((e, t) => t.length - e.length);
-	e.events?.register("command.collect"), e.events?.register("bot.command");
-	let n = /* @__PURE__ */ new Map();
-	e.on("bot.command", async (t, r) => {
+var w = { setup(e) {
+	let t = String(e.values.prefix).split(/\r?\n/).map((e) => e.trim()).filter(Boolean).sort((e, t) => t.length - e.length), n = g(e), r = e.events.register("bot.command");
+	r.on(async (t, r) => {
 		if (r.origin !== e.id || !t.definition) return;
-		let i = n.get(t.definition);
+		let i = n.binding(t.definition)?.handler;
 		i && await a(i, t, r.signal);
-	}), e.use("bot.message", async (r, a, s) => {
-		let c = x(r, t);
-		if (!c) return a();
-		let l = [], u = /* @__PURE__ */ new Map(), d = Object.assign((e, t, n) => o(u, e, t, n), { register(e) {
-			l.push(e);
-		} });
-		await e.emit("command.collect", d, s.signal), s.signal.throwIfAborted();
-		for (let [e, t] of u) t.signal.aborted || l.push(i(e));
-		let f = m(c, l);
-		if (typeof f == "string") await r.reply(f);
+	}), e.use("bot.message", async (i, a, o) => {
+		let s = C(i, t);
+		if (!s) return a();
+		let c = n.resolve(s);
+		if (typeof c == "string") await i.reply(c);
 		else {
-			let t = f.definition, r = t && u.get(t), i = r ? AbortSignal.any([s.signal, r.signal]) : s.signal;
-			t && r?.handler && n.set(t, r.handler);
-			try {
-				await e.emit("bot.command", f, i);
-			} finally {
-				t && n.delete(t);
-			}
+			let e = c.definition && n.binding(c.definition), t = e ? AbortSignal.any([o.signal, e.signal]) : o.signal;
+			await r.emit(c, t);
 		}
 		if (!e.values.consume) return a();
 	}, 100);
 } };
-export { S as default };
+export { w as default };

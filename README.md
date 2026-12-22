@@ -4,7 +4,7 @@
 
 ## 通过事件注册指令
 
-使用带 `ctx.events` 的 Pi Bot SDK 和指令插件 0.3.0 及以上版本。业务插件只需要自己的 SDK，注册函数由 `command.collect` 事件传入，无需引入 `command.ts` 或安装 npm 包。
+指令插件 0.4.0 需要支持 `subscribers()` 和 `emitTo()` 的 Pi Bot 宿主。升级时请先更新宿主。已有的业务插件可以继续使用原来的 `command.collect` 监听器。业务插件只需要自己的 SDK，注册函数由 `command.collect` 事件传入，无需引入 `command.ts` 或安装 npm 包。
 
 ```ts
 import type { Plugin } from "../pi-bot/sdk"
@@ -29,7 +29,12 @@ export default {
 } satisfies Plugin
 ```
 
-每次收到带前缀且语法完整的消息，前置插件都会收集一次声明。请在监听器中同步声明指令，将外部请求和其他副作用放进 `.action()`。注册函数只读取传入对象的 `id` 和 `signal`，也可以传 `{ id: ctx.id, signal: ctx.signal }`。请检查事件来源后再传入。旧版宿主可将 `ctx.events.register("command.collect").on((command, meta) => {` 替换为 `ctx.on("command.collect", (command, meta) => {`。
+在 `setup` 中订阅 `command.collect`。前置插件和业务插件都就绪后，前置插件向该业务插件定向发送一次注册事件。先启动哪一个都可以。注册函数只读取传入对象的 `id` 和 `signal`，也可传 `{ id: ctx.id, signal: ctx.signal }`。请先检查事件来源。注册阶段同步声明指令，将外部请求和其他副作用放进 `.action()`。请勿缓存注册函数或用注册事件的 `meta.signal` 执行业务请求。
+
+- 普通消息、指令、帮助查询和无关插件的启停都不会重新注册。
+- 停用、重载或卸载业务插件时，前置插件移除该实例的指令、别名和帮助，并取消运行中的指令。其他插件的同名冲突随之解除。业务插件重新启动时只注册自己的声明。
+- 重载前置插件（包括修改其配置）会重建内存索引，向每个已就绪的订阅方重新收集一次。注册失败时丢弃该插件本次提交的全部声明，修正后重载该业务插件即可。
+- 已有的业务插件也可继续用 `ctx.on("command.collect", ...)` 订阅。
 
 类型由业务插件在代码里声明，可使用 `ctx.events.register<T>("command.collect")` 指定本地函数类型，或像上例一样检查函数并标注处理器参数。已有的 0.2 注册助手继续可用。如果使用 [assets/command.ts](assets/command.ts) 的强类型助手，可在 `setup` 中直接调用导入的 `command(ctx, ...)`，无需再监听收集事件。两种用法选择一种即可。
 
@@ -68,7 +73,7 @@ export default {
 `.action((event, ...args) => ...)` 支持异步处理。返回非空字符串或消息段数组可自动回复。要引用原消息，可自行 `await event.message.reply(text, { quote: true })` 并返回 `void`。使用 `event.signal` 取消外部操作。业务插件负责按 Bot、频道和作者校验权限。
 
 1. 优先级 100 的中间件匹配前缀。未匹配、缺少名称、引号未闭合等消息原样放行。前缀前的空白、提及和附件不会被跳过。
-2. 对语法完整的指令，通过 `command.collect` 向当前就绪的业务插件收集声明。指令与注册者作用域绑定，任意启动顺序均可，重载、停用后自动更新。处理器的取消信号同时绑定触发消息和业务插件作用域。
+2. 用已建立的指令名和别名索引查找声明，按声明解析本次消息的参数和选项。处理器的取消信号同时绑定触发消息和业务插件作用域。
 3. 帮助和已注册指令的参数错误由前置插件直接回复，不广播业务事件。通过校验的指令广播一次 `bot.command`。`event.name` 为正式名称，`invoked` 为实际输入，`definition` 为声明，`args` 和 `options` 已按声明转换。`message` 保留原始 `Received`，`prefix` 为命中的前缀，`rawArgs` 为名称后的文本摘要。
 4. 可以只注册声明，再用 `ctx.on("bot.command", ...)` 处理。未注册指令沿用 0.1 的原始事件，`definition` 为 `undefined`，不会自动出现在帮助里。`event.withValues("t", "target")` 可按原始选项名重新解析。监听器并行执行，不要用两种方式重复回复同一指令。
 
@@ -93,4 +98,4 @@ npm run test:nano
 
 `npm run build` 包含类型检查，生成可发布的 `dist/manifest.json`、`dist/plugin.js` 和 `dist/assets/command.ts`。GitHub 安装使用发布后的 `dist/manifest.json` 的 Raw HTTPS 地址。
 
-`npm run test:nano` 依赖相邻的 `../pi-bot` 源码与已构建的 `dist-nano/pi-bot`。测试重新构建插件，在临时目录和随机回环端口启动独立宿主，验证生产包、Vite 开发包、模拟 Bot、跨插件回复、取消和热重载。
+`npm run test:nano` 依赖相邻的 `../pi-bot` 源码与已构建的 `dist-nano/pi-bot`。测试重新构建插件，在临时目录和随机回环端口启动独立宿主，验证生产包、Vite 开发包、模拟 Bot、跨插件回复、注册次数、启停、取消、热重载与卸载清理。
