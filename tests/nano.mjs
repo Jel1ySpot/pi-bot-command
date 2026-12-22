@@ -16,7 +16,7 @@ const fixture = Buffer.from(`export default {
     const receive = ctx.bot("test", m => { events.push(m) })
     ctx.on("bot.message", m => { events.push("plain:" + m.text) })
     ctx.on("bot.command", async (command, meta) => {
-      const { args, options } = command.withValues("t")
+      const { args, options } = command.definition ? command : command.withValues("t")
       events.push([meta.origin, command.prefix, command.name, args, options])
       if (command.name === "echo") await command.message.reply(args[0], {quote:true})
       if (command.name === "wait") {
@@ -69,6 +69,29 @@ try {
   const files = {}
   for (const name of Object.keys(manifest.files)) files[name] = await readFile("dist/" + name)
   const { token } = await client.plugins.develop(id)
+  // 先加载实际使用注册 API 的业务插件，验证启动顺序与压缩后的跨包调用。
+  const consumer = await build({
+    configFile: false,
+    logLevel: "warn",
+    build: {
+      write: false,
+      lib: { entry: "tests/consumer.ts", formats: ["es"] },
+    },
+  })
+  const js = Buffer.from((Array.isArray(consumer) ? consumer[0] : consumer).output[0].code)
+  const business = await client.plugins.develop("business")
+  await push(
+    business.token,
+    {
+      api: 1,
+      id: "business",
+      name: "business",
+      version: "0.1.0",
+      description: "",
+      files: { "plugin.js": createHash("sha256").update(js).digest("hex") },
+    },
+    { "plugin.js": js },
+  )
   await push(token, manifest, files)
   const fixtureKey = await client.plugins.develop("fixture")
   await push(
@@ -90,6 +113,39 @@ try {
     { bot: "test", channel: "room", thread: "thread", quote: "msg", text: "你好 世界" },
   ])
   assert.deepEqual(await send("/unknown"), [[id, "/", "unknown", [], {}]])
+  async function reply(text) {
+    const events = await send(text)
+    assert.equal(events.length, 1)
+    return events[0].text
+  }
+  assert.match(await reply("/help"), /\/add  计算两数之和/)
+  const detail = await reply("/help 加")
+  assert.match(detail, /-s, --scale <n:integer>  乘数/)
+  assert.match(detail, /\/加 2 3 -s 4/)
+  assert.equal(await reply("/sum -h"), detail)
+  assert.equal(await reply("/帮助 add"), detail)
+  assert.match(await reply("/add 2"), /缺少参数 b/)
+  assert.match(await reply("/add 2 X"), /需要有效数字/)
+  const add = async () => {
+    const events = await send("/加 2 3 -vs 4")
+    assert.equal(events.length, 2)
+    assert.deepEqual(events.find(Array.isArray), [
+      id,
+      "/",
+      "add",
+      [2, 3],
+      { verbose: true, scale: 4 },
+    ])
+    assert.equal(events.find((e) => e.text)?.text, "加 = 20")
+  }
+  await add()
+  await client.plugins.reload("business")
+  await add()
+  await client.plugins.disable("business")
+  assert.doesNotMatch(await reply("/help"), /\/add/)
+  assert.match(await reply("/help sum"), /未找到指令/)
+  await client.plugins.enable("business")
+  await add()
   // 与 dev.mjs 相同的内存构建。开发模式包含内联 source map，需重新计算摘要。
   const dev = await build({ mode: "development", logLevel: "warn", build: { write: false } })
   const devFiles = {}
@@ -100,12 +156,16 @@ try {
     manifest.files[item.fileName] = createHash("sha256").update(bytes).digest("hex")
   }
   await push(token, manifest, devFiles)
-  assert.deepEqual(await send("/help"), [[id, "/", "help", [], {}]])
+  await add()
+  assert.equal(await reply("/add --help"), detail)
   const { revision } = await client.settings.get(id)
   await client.settings.update(id, { prefix: "!\n!!", consume: false }, revision)
   await client.plugins.reload(id)
   assert.deepEqual(await send("/help"), ["plain:/help"])
-  assert.deepEqual(await send("!!help"), [[id, "!!", "help", [], {}], "plain:!!help"])
+  const list = await send("!!help")
+  assert.match(list[0].text, /!!add/)
+  assert.equal(list[1], "plain:!!help")
+  assert.equal((await send("!add 1 2")).find((e) => e.text)?.text, "3")
 
   const pending = assert.rejects(send("!wait"))
   const events = () => client.call("fixture", "events")

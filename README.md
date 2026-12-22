@@ -1,59 +1,77 @@
 # Pi Bot 指令前置
 
-`pi-bot-command` 在服务端通过优先级 100 的 `bot.message` 中间件识别指令，向就绪的插件广播一次 `bot.command`。指令语法参考 [Koishi 的指令系统](https://koishi.chat/zh-CN/manual/usage/command)。业务插件自行匹配名称、校验权限和参数并决定是否回复。前置插件不执行命令、不调用模型，也不保存消息。
+`pi-bot-command` 从 `bot.message` 识别带前缀的指令，解析并校验参数，向业务插件广播 `bot.command`。注册语法参考 [Koishi 指令开发](https://koishi.chat/zh-CN/guide/basic/command) 和 [帮助插件](https://koishi.chat/zh-CN/plugins/common/help)。无需修改 Pi Bot 宿主。
 
-## 接入业务插件
+## 注册指令
 
-将 [assets/command.ts](assets/command.ts) 复制到另一个 Pi Bot 插件的 `src/command.ts`，与 `src/index.ts` 同级。该文件通过 TypeScript 模块扩充为本地 SDK 的 `Events` 增加类型，无需运行时导入。启用两个插件及 Bot 适配器后，在聊天中发送 `/hello “小 明” --quote`，下面的插件会引用原消息回复「你好，小 明」。
+把 [assets/command.ts](assets/command.ts) 或发布包中的 `dist/assets/command.ts` 复制到业务插件的 `src/command.ts`。从 0.1 升级时请替换旧的类型文件。下面是业务插件的 `src/index.ts`。
 
 ```ts
 import type { Plugin } from "../pi-bot/sdk"
+import { command } from "./command"
 
 export default {
   setup(ctx) {
-    ctx.on("bot.command", async (cmd, meta) => {
-      if (meta.origin !== "pi-bot-command" || cmd.name !== "hello") return
-      const who = cmd.args[0]
-      const name = typeof who === "string" ? who : (cmd.message.authorName ?? cmd.message.author)
-      await cmd.message.reply("你好，" + name, { quote: cmd.options.quote === true })
-    })
+    command(ctx, "add <a:number> <b:number>", "计算两数之和")
+      .alias("加", "sum")
+      .option("scale", "-s, --scale <n:integer> 乘数")
+      .option("verbose", "-v 详细输出")
+      .example("加 2 3 -s 4")
+      .action(({ options, invoked }, a, b) => {
+        const result = (a + b) * (options.scale ?? 1)
+        return options.verbose ? invoked + " = " + result : String(result)
+      })
   },
 } satisfies Plugin
 ```
 
-监听器并行运行，多个插件匹配同一名称时可以分别回复。按需检查 `message.bot`、`channel` 和 `author`。外部请求使用 `meta.signal`，原消息取消或插件停用时会传递取消。监听器失败由宿主汇总，错误向上传播。
+启用适配器、指令前置和业务插件后，可直接在聊天中验证。
 
-## 设置与消息流
+| 输入                                 | 结果                                 |
+| ------------------------------------ | ------------------------------------ |
+| `/加 2 3 -vs 4`                      | `加 = 20`                            |
+| `/add 2 3 --scale=4`                 | `20`                                 |
+| `/sum 2`                             | 提示缺少参数 b，并返回用法和帮助入口 |
+| `/help` 或 `/帮助`                   | 列出所有已注册指令及简短说明         |
+| `/help 加`、`/sum -h`、`/add --help` | 显示 add 的用法、别名、选项和示例    |
+
+`command(ctx, 声明, 说明)` 在业务插件的 `setup` 中同步调用。指令说明也可写在参数声明末尾。`.alias()` 接受一个或多个别名，`.example()` 可重复添加不含前缀的用例，帮助会自动使用本次消息的前缀。
+
+## 参数与选项
+
+| 声明                              | 行为                                                           |
+| --------------------------------- | -------------------------------------------------------------- |
+| `<name>`、`[name]`                | 必填和可选字符串。必填参数排在可选参数前面。                   |
+| `<x:number>`、`[n:integer]`       | 转换为有限数或安全整数。                                       |
+| `<user:segment>`                  | 接收一个非文本消息段，按 `type` 判断提及、图片等。             |
+| `<body:text>` 或 `<body...>`      | 用空格拼接剩余文本，开始取值后把后续选项当作正文。             |
+| `<...items:number>`、`[...items]` | 将一个以上或零个以上参数逐个传入处理器，使用 `...items` 接收。 |
+
+`text` 和变长参数只能放在最后。支持中英文单双引号、反斜杠转义及空引号。相邻文本段合并，非文本段独立传递，展示名不参与语法解析。
+
+- `.option("quote", "-q 引用回复")` 同时接受 `-q` 和自动补充的 `--quote`。`--no-quote` 设为 `false`。
+- `.option("target", "-t, --to <lang>", "目标语言")` 接受 `-t ja`、`--to ja` 或 `--to=ja`，统一写入 `options.target`。选项本身可省略，出现时必须提供值。
+- `.option("tag", "-t [name]")` 允许无值开关。未传时为 `undefined`，仅传 `-t` 时为 `true`，带值时为字符串。选项值支持 `string`、`number` 和 `integer`。
+- 组合短选项只有最后一项可带值。重复选项按输入顺序以最后一个为准。`--` 后全部视为位置参数，负数和被引号包裹的选项也按位置参数处理。
+- 名称区分大小写，点号保留。`help`、`帮助`、`-h` 和 `--help` 由前置插件保留。跨插件重名或别名冲突时拒绝执行冲突入口，其他入口仍可用。
+
+## 处理器与消息流
+
+`.action((event, ...args) => ...)` 支持异步处理。声明使用字面量时，TypeScript 会推导参数和选项类型。返回非空字符串或消息段数组可自动回复。要引用原消息，可自行 `await event.message.reply(text, { quote: true })` 并返回 `void`。使用 `event.signal` 取消外部操作。业务插件负责按 Bot、频道和作者校验权限。
+
+1. 优先级 100 的中间件匹配前缀。未匹配、缺少名称、引号未闭合等消息原样放行。前缀前的空白、提及和附件不会被跳过。
+2. 对语法完整的指令，通过 `command.collect` 向当前就绪的业务插件收集声明。指令与注册者作用域绑定，任意启动顺序均可，重载、停用后自动更新。处理器在业务插件自己的作用域运行。
+3. 帮助和已注册指令的参数错误由前置插件直接回复，不广播业务事件。通过校验的指令广播一次 `bot.command`。`event.name` 为正式名称，`invoked` 为实际输入，`definition` 为声明，`args` 和 `options` 已按声明转换。`message` 保留原始 `Received`，`prefix` 为命中的前缀，`rawArgs` 为名称后的文本摘要。
+4. 可以只注册声明，再用 `ctx.on("bot.command", ...)` 处理。未注册指令沿用 0.1 的原始事件，`definition` 为 `undefined`，不会自动出现在帮助里。`event.withValues("t", "target")` 可按原始选项名重新解析。监听器并行执行，不要用两种方式重复回复同一指令。
+
+## 设置
 
 | 设置      | 默认值 | 行为                                                                                 |
 | --------- | ------ | ------------------------------------------------------------------------------------ |
-| `prefix`  | `/`    | 每行一个前缀，去除两侧空白并忽略空行。匹配消息开头的字面文本，重叠时优先最长匹配。   |
-| `consume` | `true` | 成功解析后拦截原消息。关闭后等待指令广播成功，再把原消息传给后续中间件和普通监听器。 |
+| `prefix`  | `/`    | 每行一个前缀，去除两侧空白并忽略空行。按字面匹配，重叠时最长优先。                   |
+| `consume` | `true` | 默认拦截指令，包括帮助、校验失败和未知指令。关闭后等待处理成功再传给普通消息监听器。 |
 
-**开启拦截时，即使没有业务插件响应，消息中心也不会记录该条入站指令。** 如需记录，关闭「拦截指令消息」，并检查自动回复插件是否会重复响应。
-
-群聊和私聊使用同一规则。前缀和名称之间允许留白。名称区分大小写，保留点号，例如 `/user.locale zh`。普通消息、只有前缀、名称含引号或反斜杠、参数引号未闭合时均原样放行。开头的 @、附件和空白不会被自动跳过。
-
-## 事件数据与语法
-
-输入 `/translate -vt ja "hello world" --style=short` 时，`cmd.prefix` 为 `/`，`cmd.name` 为 `translate`，`cmd.rawArgs` 保存名称后去掉首尾空白的文本摘要。原始 `Received` 和回复方法在 `cmd.message` 上，回复保留 Bot、频道和话题。
-
-默认将无等号的选项视为开关，避免猜测它会不会占用下一个参数。消费者可以声明需要值的选项，重新解释同一组词元。
-
-```ts
-// cmd.args 为 ["ja", "hello world"]
-// cmd.options 为 { v: true, t: true, style: "short" }
-const { args, options } = cmd.withValues("t", "target")
-// args 为 ["hello world"]
-// options 为 { v: true, t: "ja", style: "short" }
-```
-
-- 空白分隔参数。支持中英文单双引号、空引号和反斜杠转义。词中的英文撇号按文本保留。
-- `-av` 拆成两个开关，`--no-cache` 设置 `cache: false`。支持 `-t=ja` 和 `--title="a b"`。重复选项以最后一次为准，值不做数值转换。
-- 组合短选项只有最后一项可带值。声明带值后，缺值时仍为 `true`，请检查值类型。短名和长名分别保留。
-- `--` 后均为位置参数。负数和被引号包裹的选项也是位置参数。
-- 富消息按有序消息段解析，相邻文本会拼接。非文本段作为独立对象出现在 `args` 中，展示名不参与解析。引号不能跨越非文本段。不要将 `rawArgs` 作为富消息重新解析。
-- 事件、参数数组和无原型选项字典均为浅冻结。原始消息与其中的段对象由各监听器共享，请按只读方式使用。
+**开启拦截时，消息中心不会记录入站指令。** 关闭后注意其他自动回复插件可能重复响应。
 
 ## 开发与验证
 
