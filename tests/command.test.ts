@@ -84,6 +84,7 @@ test("中间件优先匹配最长前缀，等待广播完成并传递取消信�
   const controller = new AbortController()
   const calls: string[] = []
   plugin.setup({
+    on() {},
     values: { prefix: "!\r\n !! \n\n", consume: false },
     use(event: string, fn: Middleware<"bot.message">, priority: number) {
       assert.equal(event, "bot.message")

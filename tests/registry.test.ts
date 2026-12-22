@@ -22,11 +22,16 @@ function scope() {
     list() {
       const definitions: CommandDefinition[] = []
       collect(
-        {
-          register(d) {
-            definitions.push(d)
+        Object.assign(
+          () => {
+            throw Error("unexpected call")
           },
-        },
+          {
+            register(d: CommandDefinition) {
+              definitions.push(d)
+            },
+          },
+        ),
         meta,
       )
       return definitions

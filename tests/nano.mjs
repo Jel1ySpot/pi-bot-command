@@ -141,7 +141,12 @@ try {
   await add()
   await client.plugins.reload("business")
   await add()
+  const businessPending = assert.rejects(send("/pending"))
+  for (let i = 0; i < 100 && (await client.call("fixture", "events"))[0]?.[2] !== "pending"; i++)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  assert.equal((await client.call("fixture", "events"))[0]?.[2], "pending")
   await client.plugins.disable("business")
+  await businessPending
   assert.doesNotMatch(await reply("/help"), /\/add/)
   assert.match(await reply("/help sum"), /未找到指令/)
   await client.plugins.enable("business")

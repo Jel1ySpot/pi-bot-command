@@ -1,4 +1,4 @@
-// 复制到业务插件的 src/command.ts。仅依赖本地 Pi Bot SDK 类型。
+// 可选的强类型注册助手。使用 command.collect 事件的插件无需引入此文件。
 import type { Context, Maybe, Received, Segment } from "../pi-bot/sdk"
 
 type RichArgument = Exclude<Segment, { type: "text" }>
@@ -44,7 +44,7 @@ export interface CommandDefinition {
 
 declare module "../pi-bot/sdk" {
   interface Events {
-    "command.collect": [{ register(definition: CommandDefinition): void }, void]
+    "command.collect": [CommandCollector, void]
     "bot.command": [CommandEvent, void]
   }
 }
@@ -138,38 +138,68 @@ function option(key: string, syntax: string, description?: string): CommandOptio
   })
 }
 
-type Handler = (event: CommandEvent & { signal: AbortSignal }, ...args: CommandArgument[]) => Result
+export interface CommandCollector {
+  <S extends string>(
+    owner: Pick<Context, "id" | "signal">,
+    declaration: S,
+    description?: string,
+  ): Builder<S, {}>
+  register(definition: CommandDefinition): void
+}
+
+export type Handler = (
+  event: CommandEvent & { signal: AbortSignal },
+  ...args: CommandArgument[]
+) => Result
 
 // 同一业务插件只注册一对监听器。作用域释放后，宿主自动移除它们。
-const scopes = new WeakMap<Context, Map<CommandDefinition, Handler | undefined>>()
+export interface Binding {
+  signal: AbortSignal
+  handler?: Handler
+}
+const scopes = new WeakMap<Context, Map<CommandDefinition, Binding>>()
 function registrations(ctx: Context) {
   const existing = scopes.get(ctx)
   if (existing) return existing
-  const entries = new Map<CommandDefinition, Handler | undefined>()
+  const entries = new Map<CommandDefinition, Binding>()
   scopes.set(ctx, entries)
   ctx.on("command.collect", ({ register }, meta) => {
     if (meta.origin !== "pi-bot-command") return
     for (const definition of entries.keys()) {
-      Object.freeze(definition.aliases)
-      Object.freeze(definition.options)
-      Object.freeze(definition.examples)
-      register(definition)
+      register(seal(definition))
     }
   })
   ctx.on("bot.command", async (event, meta) => {
     if (meta.origin !== "pi-bot-command" || !event.definition) return
     // 按声明对象身份查找，重载后的新实例不会接手旧调用。
-    const handler = entries.get(event.definition)
+    const handler = entries.get(event.definition)?.handler
     if (!handler) return
-    const reply = await handler({ ...event, signal: meta.signal }, ...event.args)
-    meta.signal.throwIfAborted()
-    if (reply?.length) await event.message.reply(reply)
+    await execute(handler, event, meta.signal)
   })
   return entries
 }
 
-export function command<S extends string>(
-  ctx: Context,
+export function seal(definition: CommandDefinition) {
+  Object.freeze(definition.aliases)
+  Object.freeze(definition.options)
+  Object.freeze(definition.examples)
+  return definition
+}
+
+export async function execute(handler: Handler, event: CommandEvent, signal: AbortSignal) {
+  signal.throwIfAborted()
+  const reply = await handler({ ...event, signal }, ...event.args)
+  signal.throwIfAborted()
+  if (reply?.length) await event.message.reply(reply)
+}
+
+export function command<S extends string>(ctx: Context, declaration: S, description = "") {
+  return defineCommand(registrations(ctx), ctx, declaration, description)
+}
+
+export function defineCommand<S extends string>(
+  entries: Map<CommandDefinition, Binding>,
+  { id: owner, signal }: Pick<Context, "id" | "signal">,
   declaration: S,
   description = "",
 ): Builder<S, {}> {
@@ -197,7 +227,7 @@ export function command<S extends string>(
   const examples: string[] = []
   const flags = new Set(["-h", "--help"])
   const definition = Object.freeze({
-    owner: ctx.id,
+    owner,
     name,
     description,
     parameters: Object.freeze(parameters),
@@ -205,8 +235,8 @@ export function command<S extends string>(
     options,
     examples,
   })
-  const entries = registrations(ctx)
-  entries.set(definition, undefined)
+  const binding: Binding = { signal }
+  entries.set(definition, binding)
   const builder = {
     alias(...values: string[]) {
       for (const alias of values) {
@@ -231,8 +261,8 @@ export function command<S extends string>(
       return this
     },
     action(handler: Handler) {
-      if (entries.get(definition)) throw Error("指令已绑定处理器 " + name)
-      entries.set(definition, handler)
+      if (binding.handler) throw Error("指令已绑定处理器 " + name)
+      binding.handler = handler
     },
   }
   return builder as Builder<S, {}>
