@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { command, type CommandDefinition, type CommandEvent } from "../assets/command"
 import { h, type Context, type Handler, type Received } from "../pi-bot/sdk"
 import { parseCommand } from "../src/parse"
-import { resolveCommand } from "../src/registry"
+import { createResolver } from "../src/registry"
 
 const meta = { origin: "pi-bot-command", id: "msg", signal: new AbortController().signal }
 
@@ -52,7 +52,7 @@ function resolve(text: string, list: CommandDefinition[], data: Partial<Received
     async reply() {},
     ...data,
   }
-  return resolveCommand(parseCommand(message, ["!"])!, list)
+  return createResolver(list)(parseCommand(message, ["!"])!)
 }
 
 test("按声明转换数字、可选参数和长短选项，原始解析保持独立", () => {

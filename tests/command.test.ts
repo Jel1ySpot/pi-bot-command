@@ -85,19 +85,32 @@ test("中间件优先匹配最长前缀，等待广播完成并传递取消信�
   const calls: string[] = []
   plugin.setup({
     on() {},
+    dispose() {},
+    events: {
+      register(event: string) {
+        return {
+          on() {},
+          subscribers() {
+            return []
+          },
+          emitTo() {
+            throw Error("消息路径不应注册指令")
+          },
+          async emit(command: CommandEvent, signal: AbortSignal) {
+            assert.equal(event, "bot.command")
+            assert.equal(signal, controller.signal)
+            await Promise.resolve()
+            calls.push(command.prefix, command.name)
+            if (command.name === "fail") throw Error("listener failed")
+          },
+        }
+      },
+    },
     values: { prefix: "!\r\n !! \n\n", consume: false },
     use(event: string, fn: Middleware<"bot.message">, priority: number) {
       assert.equal(event, "bot.message")
       assert.ok(priority > 0)
       middleware = fn
-    },
-    async emit(event: string, command: CommandEvent, signal: AbortSignal) {
-      if (event === "command.collect") return
-      assert.equal(event, "bot.command")
-      assert.equal(signal, controller.signal)
-      await Promise.resolve()
-      calls.push(command.prefix, command.name)
-      if (command.name === "fail") throw Error("listener failed")
     },
   } as unknown as Context)
   const send = async (text: string) =>

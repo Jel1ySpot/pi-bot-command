@@ -144,7 +144,7 @@ export interface CommandCollector {
     declaration: S,
     description?: string,
   ): Builder<S, {}>
-  register(definition: CommandDefinition): void
+  register(definition: CommandDefinition, ownerSignal?: AbortSignal): void
 }
 
 export type Handler = (
@@ -166,7 +166,7 @@ function registrations(ctx: Context) {
   ctx.on("command.collect", ({ register }, meta) => {
     if (meta.origin !== "pi-bot-command") return
     for (const definition of entries.keys()) {
-      register(seal(definition))
+      register(seal(definition), ctx.signal)
     }
   })
   ctx.on("bot.command", async (event, meta) => {

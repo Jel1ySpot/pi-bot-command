@@ -92,7 +92,10 @@ try {
     },
     { "plugin.js": js },
   )
+  const count = () => client.call("business", "registrations")
+  assert.equal(await count(), 0)
   await push(token, manifest, files)
+  assert.equal(await count(), 1)
   const fixtureKey = await client.plugins.develop("fixture")
   await push(
     fixtureKey.token,
@@ -107,6 +110,7 @@ try {
     { "plugin.js": fixture },
   )
   const send = (text) => client.call("fixture", "inbound", text)
+  assert.equal(await count(), 1)
   assert.deepEqual(await send("hello"), ["plain:hello"])
   assert.deepEqual(await send("/echo -t zh “你好 世界” --详细"), [
     [id, "/", "echo", ["你好 世界"], { t: "zh", 详细: true }],
@@ -139,8 +143,39 @@ try {
     assert.equal(events.find((e) => e.text)?.text, "加 = 20")
   }
   await add()
-  await client.plugins.reload("business")
+  assert.equal(await count(), 1)
+  await client.plugins.reload("fixture")
+  assert.equal(await count(), 1)
+  // 第二个插件只占用别名，不应触发已有业务插件重新注册。
+  const other = await client.plugins.develop("other")
+  const extra = Buffer.from(`export default {setup(ctx){
+    ctx.on("command.collect", (command, meta) => {
+      if(meta.origin === "pi-bot-command") command(ctx,"another", "另一个指令").alias("加")
+    })
+  }}`)
+  await push(
+    other.token,
+    {
+      api: 1,
+      id: "other",
+      name: "other",
+      version: "0.1.0",
+      description: "",
+      files: { "plugin.js": createHash("sha256").update(extra).digest("hex") },
+    },
+    { "plugin.js": extra },
+  )
+  assert.equal(await count(), 1)
+  assert.match(await reply("/加 2 3"), /指令名冲突/)
+  assert.match(await reply("/help"), /另一个指令/)
+  await client.plugins.uninstall("other")
+  assert.doesNotMatch(await reply("/help"), /另一个指令/)
   await add()
+  assert.equal(await count(), 1)
+  await client.plugins.reload("business")
+  assert.equal(await count(), 1)
+  await add()
+  assert.equal(await count(), 1)
   const businessPending = assert.rejects(send("/pending"))
   for (let i = 0; i < 100 && (await client.call("fixture", "events"))[0]?.[2] !== "pending"; i++)
     await new Promise((resolve) => setTimeout(resolve, 10))
@@ -150,7 +185,9 @@ try {
   assert.doesNotMatch(await reply("/help"), /\/add/)
   assert.match(await reply("/help sum"), /未找到指令/)
   await client.plugins.enable("business")
+  assert.equal(await count(), 1)
   await add()
+  assert.equal(await count(), 1)
   // 与 dev.mjs 相同的内存构建。开发模式包含内联 source map，需重新计算摘要。
   const dev = await build({ mode: "development", logLevel: "warn", build: { write: false } })
   const devFiles = {}
@@ -161,7 +198,9 @@ try {
     manifest.files[item.fileName] = createHash("sha256").update(bytes).digest("hex")
   }
   await push(token, manifest, devFiles)
+  assert.equal(await count(), 2)
   await add()
+  assert.equal(await count(), 2)
   assert.equal(await reply("/add --help"), detail)
   const { revision } = await client.settings.get(id)
   await client.settings.update(id, { prefix: "!\n!!", consume: false }, revision)
@@ -172,6 +211,10 @@ try {
   assert.equal(list[1], "plain:!!help")
   assert.equal((await send("!add 1 2")).find((e) => e.text)?.text, "3")
 
+  assert.equal(await count(), 4)
+  await client.plugins.uninstall("business")
+  assert.doesNotMatch((await send("!help"))[0].text, /!add/)
+  assert.match((await send("!help 加"))[0].text, /未找到指令/)
   const pending = assert.rejects(send("!wait"))
   const events = () => client.call("fixture", "events")
   for (let i = 0; i < 100 && (await events())[0]?.[2] !== "wait"; i++)

@@ -76,15 +76,21 @@ function bind(parameters: readonly Parameter[], values: CommandArgument[]) {
   return Object.freeze(args)
 }
 
-function invoke(parsed: Parsed, definition: CommandDefinition): CommandEvent | string {
-  const { event } = parsed
+function compile(definition: CommandDefinition) {
   const lookup = new Map(
     definition.options.flatMap((option) => option.flags.map((flag) => [flag, option] as const)),
   )
-  const { args, flags } = parsed.read(
-    (flag) => !!lookup.get(flag)?.value,
-    definition.parameters.findIndex((p) => p.type === "text"),
-  )
+  const textIndex = definition.parameters.findIndex((p) => p.type === "text")
+  return { definition, lookup, textIndex }
+}
+
+type Compiled = ReturnType<typeof compile>
+function invoke(
+  parsed: Parsed,
+  { definition, lookup, textIndex }: Compiled,
+): CommandEvent | string {
+  const { event } = parsed
+  const { args, flags } = parsed.read((flag) => !!lookup.get(flag)?.value, textIndex)
   if (flags.some(({ flag, value }) => (flag === "-h" || flag === "--help") && value === true))
     return detail(event.prefix, definition)
 
@@ -110,50 +116,56 @@ function invoke(parsed: Parsed, definition: CommandDefinition): CommandEvent | s
   })
 }
 
-export function resolveCommand(
-  parsed: Parsed,
-  definitions: readonly CommandDefinition[],
-): CommandEvent | string {
-  const { event } = parsed
-  const { prefix, name } = event
-  // 同名入口拒绝执行，其他名称仍能使用。内置帮助保留两个入口。
-  const index = new Map<string, CommandDefinition | null>()
-  for (const def of definitions)
-    for (const key of [def.name, ...def.aliases]) index.set(key, index.has(key) ? null : def)
-  for (const key of [help.name, ...help.aliases]) index.set(key, help)
-  const definition = index.get(name)
-  if (definition === undefined) return event
+// 仅在参与注册的插件变更时构建索引。指令调用和帮助共用同一个快照。
+export function createResolver(definitions: Iterable<CommandDefinition>) {
+  const index = new Map<string, Compiled | null>()
+  const names = new Set([help.name])
+  for (const def of definitions) {
+    const compiled = compile(def)
+    names.add(def.name)
+    for (const key of [def.name, ...def.aliases]) index.set(key, index.has(key) ? null : compiled)
+  }
+  const builtIn = compile(help)
+  for (const key of [help.name, ...help.aliases]) index.set(key, builtIn)
+  const sorted = [...names].sort()
   const conflict = (key: string) => "指令名冲突：" + key
-  if (!definition) return conflict(name)
-  try {
-    const result = invoke(parsed, definition)
-    if (typeof result === "string" || definition !== help) return result
-    const target = result.args[0]
-    if (typeof target === "string") {
-      const found = index.get(target)
-      if (found === null) return conflict(target)
-      return found ? detail(prefix, found) : "未找到指令：" + target
-    }
-    const lines = ["可用指令："]
-    const names = new Set([help.name, ...definitions.map((d) => d.name)])
-    for (const key of [...names].sort()) {
-      const def = index.get(key)
-      lines.push(
-        def ? prefix + key + (def.description ? "  " + def.description : "") : conflict(key),
+
+  return (parsed: Parsed): CommandEvent | string => {
+    const { event } = parsed
+    const { prefix, name } = event
+    const entry = index.get(name)
+    if (entry === undefined) return event
+    if (!entry) return conflict(name)
+    const { definition } = entry
+    try {
+      const result = invoke(parsed, entry)
+      if (typeof result === "string" || definition !== help) return result
+      const target = result.args[0]
+      if (typeof target === "string") {
+        const found = index.get(target)
+        if (found === null) return conflict(target)
+        return found ? detail(prefix, found.definition) : "未找到指令：" + target
+      }
+      const lines = ["可用指令："]
+      for (const key of sorted) {
+        const def = index.get(key)?.definition
+        lines.push(
+          def ? prefix + key + (def.description ? "  " + def.description : "") : conflict(key),
+        )
+      }
+      lines.push("发送 " + prefix + "help 指令名 查看详细用法。")
+      return lines.join("\n")
+    } catch (error) {
+      if (!(error instanceof InputError)) throw error
+      return (
+        error.message +
+        "\n用法：" +
+        usage(prefix, definition) +
+        "\n查看帮助：" +
+        prefix +
+        "help " +
+        name
       )
     }
-    lines.push("发送 " + prefix + "help 指令名 查看详细用法。")
-    return lines.join("\n")
-  } catch (error) {
-    if (!(error instanceof InputError)) throw error
-    return (
-      error.message +
-      "\n用法：" +
-      usage(prefix, definition) +
-      "\n查看帮助：" +
-      prefix +
-      "help " +
-      name
-    )
   }
 }
