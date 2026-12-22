@@ -8,16 +8,16 @@ import { parseCommand } from "../src/parse"
 function message(text: string): Received {
   return { bot: "test", channel: "group", author: "alice", id: "123", text, async reply() {} }
 }
-function parse(text: string) {
-  return parseCommand(message(text), ["/"])
+function parse(input: string | Received, prefixes = ["/"]) {
+  return parseCommand(typeof input === "string" ? message(input) : input, prefixes)?.event
 }
 
 test("只接受开头的字面前缀，空指令和未闭合引号不触发", () => {
   for (const text of ["", "/", "/ \t", " /help", "看 /help", '/"foo"', '/say "a', "/say ‘a"]) {
     assert.equal(parse(text), undefined)
   }
-  assert.equal(parseCommand(message("Xhelp"), ["."]), undefined)
-  assert.equal(parseCommand(message(".help"), ["."])?.name, "help")
+  assert.equal(parse(message("Xhelp"), ["."]), undefined)
+  assert.equal(parse(message(".help"), ["."])?.name, "help")
   assert.equal(parse("/   用户.语言 zh")?.name, "用户.语言")
 })
 
@@ -66,18 +66,15 @@ test("拼接相邻文本，提及和附件保持顺序，展示名不能注入�
     ...message(""),
     ...h.message([h.text("/s"), h.text("ay"), at, h.text(" hi"), image]),
   }
-  const c = parseCommand(rich, ["/"])!
+  const c = parse(rich, ["/"])!
   assert.equal(c.message, rich)
   assert.equal(c.name, "say")
   assert.deepEqual(c.args, [rich.segments[2], "hi", rich.segments[4]])
   assert.equal(c.options.admin, undefined)
   assert.equal(c.rawArgs, "@A --admin hi[图片]")
+  assert.equal(parse({ ...message("/help"), segments: [at, h.text("/help")] }, ["/"]), undefined)
   assert.equal(
-    parseCommand({ ...message("/help"), segments: [at, h.text("/help")] }, ["/"]),
-    undefined,
-  )
-  assert.equal(
-    parseCommand({ ...message("/help"), segments: [h.text("/"), at, h.text("help")] }, ["/"]),
+    parse({ ...message("/help"), segments: [h.text("/"), at, h.text("help")] }, ["/"]),
     undefined,
   )
 })
@@ -94,6 +91,7 @@ test("中间件优先匹配最长前缀，等待广播完成并传递取消信�
       middleware = fn
     },
     async emit(event: string, command: CommandEvent, signal: AbortSignal) {
+      if (event === "command.collect") return
       assert.equal(event, "bot.command")
       assert.equal(signal, controller.signal)
       await Promise.resolve()

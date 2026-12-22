@@ -1,5 +1,5 @@
 import type { Received } from "../pi-bot/sdk"
-import type { CommandArgument, CommandArguments, CommandEvent } from "../assets/command"
+import type { CommandArgument, CommandEvent } from "../assets/command"
 
 type Token = { value: CommandArgument; literal: boolean }
 const quotes = new Map([
@@ -57,12 +57,18 @@ function tokenize(text: string, tokens: Token[]) {
   return !closing
 }
 
-function parseArguments(tokens: Token[], takesValue: Set<string>): CommandArguments {
+type Flag = { flag: string; value: string | boolean }
+const optionPattern = /^(?:--([\p{L}_][\p{L}\p{N}_.-]*)|-([a-zA-Z]+))(?:=([\s\S]*))?$/u
+
+// 保留原始顺序，短选项和长选项映射到同一个键后仍然是最后一次生效。
+function scan(tokens: Token[], takesValue: (flag: string) => boolean, textIndex = -1) {
   const args: CommandArgument[] = []
-  const options: Record<string, string | boolean> = Object.create(null)
+  const flags: Flag[] = []
   let positional = false
   for (let i = 0; i < tokens.length; i++) {
     const { value, literal } = tokens[i]!
+    // text 参数开始后，连同后续看起来像选项的词一起作为文本处理。
+    if (args.length > textIndex && textIndex >= 0) positional = true
     if (positional || literal || typeof value !== "string") {
       args.push(value)
       continue
@@ -71,37 +77,39 @@ function parseArguments(tokens: Token[], takesValue: Set<string>): CommandArgume
       positional = true
       continue
     }
-    const match = /^(?:--([\p{L}_][\p{L}\p{N}_.-]*)|-([a-zA-Z]+))(?:=([\s\S]*))?$/u.exec(value)
+    const match = optionPattern.exec(value)
     if (!match) {
       args.push(value)
       continue
     }
     const [, long, short, inline] = match
     if (long?.startsWith("no-") && long.length > 3 && inline === undefined) {
-      options[long.slice(3)] = false
+      flags.push({ flag: "--" + long.slice(3), value: false })
       continue
     }
-    const key = long ?? short!.at(-1)!
-    if (short) for (const flag of short.slice(0, -1)) options[flag] = true
+    const flag = long ? "--" + long : "-" + short!.at(-1)
+    if (short)
+      for (const letter of short.slice(0, -1)) flags.push({ flag: "-" + letter, value: true })
     const next = tokens[i + 1]
-    if (inline !== undefined) options[key] = inline
+    if (inline !== undefined) flags.push({ flag, value: inline })
     else if (
-      takesValue.has(key) &&
+      takesValue(flag) &&
       next &&
       typeof next.value === "string" &&
-      (next.literal || !/^--|^-[a-zA-Z]/.test(next.value))
+      (next.literal || (next.value !== "--" && !optionPattern.test(next.value)))
     ) {
-      options[key] = next.value
+      flags.push({ flag, value: next.value })
       i++
-    } else options[key] = true
+    } else flags.push({ flag, value: true })
   }
-  return { args: Object.freeze(args), options: Object.freeze(options) }
+  return { args, flags }
 }
 
-export function parseCommand(
-  message: Received,
-  prefixes: readonly string[],
-): CommandEvent | undefined {
+function bare(flag: string) {
+  return flag.replace(/^--?/, "")
+}
+
+export function parseCommand(message: Received, prefixes: readonly string[]) {
   const parts = partsOf(message)
   const first = parts[0]
   if (typeof first !== "string") return
@@ -119,13 +127,25 @@ export function parseCommand(
     else if (!tokenize(part, tokens)) return
   }
 
-  const withValues = (...names: string[]) => parseArguments(tokens, new Set(names))
-  return Object.freeze({
+  const read = (takesValue: (flag: string) => boolean, textIndex?: number) =>
+    scan(tokens, takesValue, textIndex)
+  const withValues = (...names: string[]) => {
+    const keys = new Set(names)
+    const { args, flags } = read((flag) => keys.has(bare(flag)))
+    const options: Record<string, string | boolean> = Object.create(null)
+    for (const { flag, value } of flags) options[bare(flag)] = value
+    return { args: Object.freeze(args), options: Object.freeze(options) }
+  }
+  const event: CommandEvent = Object.freeze({
     message,
     prefix,
     name,
+    invoked: name,
     rawArgs: message.text.slice(first.length - tail.length).trim(),
     ...withValues(),
     withValues,
   })
+  return { event, read }
 }
+
+export type Parsed = NonNullable<ReturnType<typeof parseCommand>>
