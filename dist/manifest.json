@@ -2,7 +2,7 @@
   "api": 1,
   "id": "pi-bot-command",
   "name": "指令前置",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "解析带前缀的 Bot 消息，支持插件注册指令、别名、参数和选项，自动生成帮助并广播 bot.command。",
   "settings": {
     "prefix": {
@@ -20,7 +20,7 @@
     }
   },
   "files": {
-    "plugin.js": "42f834d9fe66777a3f750d6ff4ff5ac1589d0f94eeb5e42992a7c014c9b1a607",
-    "assets/command.ts": "8d7004e7fc183a4a20cc831ca9f82e68efab17e7989af793024018fb7c6fbbe7"
+    "plugin.js": "fb090358b246deccb6738e6a5726cb99a027f6a024329b0c032c8a04b3768f0f",
+    "assets/command.ts": "60f074582b065fbffc56c1cbc2116e304bed5e8c46b37fd61efc5d4e525af7d4"
   }
 }

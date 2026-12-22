@@ -1,29 +1,37 @@
 # Pi Bot 指令前置
 
-`pi-bot-command` 从 `bot.message` 识别带前缀的指令，解析并校验参数，向业务插件广播 `bot.command`。注册语法参考 [Koishi 指令开发](https://koishi.chat/zh-CN/guide/basic/command) 和 [帮助插件](https://koishi.chat/zh-CN/plugins/common/help)。无需修改 Pi Bot 宿主。
+`pi-bot-command` 从 `bot.message` 识别带前缀的指令，解析并校验参数，向业务插件广播 `bot.command`。注册语法参考 [Koishi 指令开发](https://koishi.chat/zh-CN/guide/basic/command) 和 [帮助插件](https://koishi.chat/zh-CN/plugins/common/help)。
 
-## 注册指令
+## 通过事件注册指令
 
-把 [assets/command.ts](assets/command.ts) 或发布包中的 `dist/assets/command.ts` 复制到业务插件的 `src/command.ts`。从 0.1 升级时请替换旧的类型文件。下面是业务插件的 `src/index.ts`。
+使用带 `ctx.events` 的 Pi Bot SDK 和指令插件 0.3.0 及以上版本。业务插件只需要自己的 SDK，注册函数由 `command.collect` 事件传入，无需引入 `command.ts` 或安装 npm 包。
 
 ```ts
 import type { Plugin } from "../pi-bot/sdk"
-import { command } from "./command"
+
+type AddEvent = { options: { scale?: number; verbose?: boolean }; invoked: string }
 
 export default {
   setup(ctx) {
-    command(ctx, "add <a:number> <b:number>", "计算两数之和")
-      .alias("加", "sum")
-      .option("scale", "-s, --scale <n:integer> 乘数")
-      .option("verbose", "-v 详细输出")
-      .example("加 2 3 -s 4")
-      .action(({ options, invoked }, a, b) => {
-        const result = (a + b) * (options.scale ?? 1)
-        return options.verbose ? invoked + " = " + result : String(result)
-      })
+    ctx.events.register("command.collect").on((command, meta) => {
+      if (meta.origin !== "pi-bot-command" || typeof command !== "function") return
+      command(ctx, "add <a:number> <b:number>", "计算两数之和")
+        .alias("加", "sum")
+        .option("scale", "-s, --scale <n:integer> 乘数")
+        .option("verbose", "-v 详细输出")
+        .example("加 2 3 -s 4")
+        .action(({ options, invoked }: AddEvent, a: number, b: number) => {
+          const result = (a + b) * (options.scale ?? 1)
+          return options.verbose ? invoked + " = " + result : String(result)
+        })
+    })
   },
 } satisfies Plugin
 ```
+
+每次收到带前缀且语法完整的消息，前置插件都会收集一次声明。请在监听器中同步声明指令，将外部请求和其他副作用放进 `.action()`。注册函数只读取传入对象的 `id` 和 `signal`，也可以传 `{ id: ctx.id, signal: ctx.signal }`。请检查事件来源后再传入。旧版宿主可将 `ctx.events.register("command.collect").on((command, meta) => {` 替换为 `ctx.on("command.collect", (command, meta) => {`。
+
+类型由业务插件在代码里声明，可使用 `ctx.events.register<T>("command.collect")` 指定本地函数类型，或像上例一样检查函数并标注处理器参数。已有的 0.2 注册助手继续可用。如果使用 [assets/command.ts](assets/command.ts) 的强类型助手，可在 `setup` 中直接调用导入的 `command(ctx, ...)`，无需再监听收集事件。两种用法选择一种即可。
 
 启用适配器、指令前置和业务插件后，可直接在聊天中验证。
 
@@ -35,7 +43,7 @@ export default {
 | `/help` 或 `/帮助`                   | 列出所有已注册指令及简短说明         |
 | `/help 加`、`/sum -h`、`/add --help` | 显示 add 的用法、别名、选项和示例    |
 
-`command(ctx, 声明, 说明)` 在业务插件的 `setup` 中同步调用。指令说明也可写在参数声明末尾。`.alias()` 接受一个或多个别名，`.example()` 可重复添加不含前缀的用例，帮助会自动使用本次消息的前缀。
+指令说明也可写在参数声明末尾。`.alias()` 接受一个或多个别名，`.example()` 可重复添加不含前缀的用例，帮助会自动使用本次消息的前缀。
 
 ## 参数与选项
 
@@ -57,10 +65,10 @@ export default {
 
 ## 处理器与消息流
 
-`.action((event, ...args) => ...)` 支持异步处理。声明使用字面量时，TypeScript 会推导参数和选项类型。返回非空字符串或消息段数组可自动回复。要引用原消息，可自行 `await event.message.reply(text, { quote: true })` 并返回 `void`。使用 `event.signal` 取消外部操作。业务插件负责按 Bot、频道和作者校验权限。
+`.action((event, ...args) => ...)` 支持异步处理。返回非空字符串或消息段数组可自动回复。要引用原消息，可自行 `await event.message.reply(text, { quote: true })` 并返回 `void`。使用 `event.signal` 取消外部操作。业务插件负责按 Bot、频道和作者校验权限。
 
 1. 优先级 100 的中间件匹配前缀。未匹配、缺少名称、引号未闭合等消息原样放行。前缀前的空白、提及和附件不会被跳过。
-2. 对语法完整的指令，通过 `command.collect` 向当前就绪的业务插件收集声明。指令与注册者作用域绑定，任意启动顺序均可，重载、停用后自动更新。处理器在业务插件自己的作用域运行。
+2. 对语法完整的指令，通过 `command.collect` 向当前就绪的业务插件收集声明。指令与注册者作用域绑定，任意启动顺序均可，重载、停用后自动更新。处理器的取消信号同时绑定触发消息和业务插件作用域。
 3. 帮助和已注册指令的参数错误由前置插件直接回复，不广播业务事件。通过校验的指令广播一次 `bot.command`。`event.name` 为正式名称，`invoked` 为实际输入，`definition` 为声明，`args` 和 `options` 已按声明转换。`message` 保留原始 `Received`，`prefix` 为命中的前缀，`rawArgs` 为名称后的文本摘要。
 4. 可以只注册声明，再用 `ctx.on("bot.command", ...)` 处理。未注册指令沿用 0.1 的原始事件，`definition` 为 `undefined`，不会自动出现在帮助里。`event.withValues("t", "target")` 可按原始选项名重新解析。监听器并行执行，不要用两种方式重复回复同一指令。
 

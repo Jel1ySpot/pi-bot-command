@@ -1,5 +1,103 @@
+// assets/command.ts
+function e(e) {
+	let t = e.startsWith("<");
+	if (!(t ? e.endsWith(">") : e.startsWith("[") && e.endsWith("]"))) throw Error("无效参数 " + e);
+	let n = /^(\.\.\.)?([\p{L}_][\p{L}\p{N}_-]*)(?::(string|integer|number|text|segment)|(\.\.\.))?$/u.exec(e.slice(1, -1));
+	if (!n) throw Error("无效参数 " + e);
+	let r = n[4] ? "text" : n[3] ?? "string";
+	if (n[1] && r === "text") throw Error("变长参数不能同时使用 text");
+	return Object.freeze({
+		name: n[2],
+		type: r,
+		required: t,
+		rest: !!n[1],
+		syntax: e
+	});
+}
+function t(e) {
+	if (!/^[^\s"'“”‘’\\<>\[\]]+$/.test(e) || e === "help" || e === "帮助") throw Error("无效或保留的指令名 " + e);
+}
+var n = /^[\p{L}_][\p{L}\p{N}_.-]*$/u;
+function r(t, r, i) {
+	if (!n.test(t) || t.startsWith("no-") || t === "help") throw Error("无效选项名 " + t);
+	let a = r.trim().replace(/,\s*(?=-)/g, " ").split(/\s+/), o = [];
+	for (; a[0]?.startsWith("-");) {
+		let e = a.shift();
+		if (!/^-[a-zA-Z]$/.test(e) && !(e.startsWith("--") && n.test(e.slice(2)))) throw Error("无效选项 " + e);
+		o.push(e);
+	}
+	o.some((e) => e.startsWith("--")) || o.push("--" + t);
+	let s = /^[<\[]/.test(a[0] ?? "") ? e(a.shift()) : void 0;
+	if (s && (s.rest || s.type === "text" || s.type === "segment")) throw Error("选项仅支持单个字符串或数值 " + t);
+	if (i && a.join(" ")) throw Error("请只填写一次选项说明 " + t);
+	return Object.freeze({
+		key: t,
+		flags: Object.freeze(o),
+		value: s,
+		description: i ?? a.join(" ")
+	});
+}
+function i(e) {
+	return Object.freeze(e.aliases), Object.freeze(e.options), Object.freeze(e.examples), e;
+}
+async function a(e, t, n) {
+	n.throwIfAborted();
+	let r = await e({
+		...t,
+		signal: n
+	}, ...t.args);
+	n.throwIfAborted(), r?.length && await t.message.reply(r);
+}
+function o(n, { id: i, signal: a }, o, s = "") {
+	let [c = "", ...l] = o.trim().split(/\s+/);
+	t(c);
+	let u = l.findIndex((e) => !e.startsWith("<") && !e.startsWith("["));
+	if (u >= 0) {
+		if (s) throw Error("请只填写一次指令说明 " + c);
+		s = l.splice(u).join(" ");
+	}
+	let d = l.map(e), f = /* @__PURE__ */ new Set();
+	for (let [e, t] of d.entries()) {
+		if (f.has(t.name) || t.required && e > 0 && !d[e - 1].required || (t.rest || t.type === "text") && e !== d.length - 1) throw Error("参数名重复或位置错误 " + t.syntax);
+		f.add(t.name);
+	}
+	let p = [], m = [], h = [], g = /* @__PURE__ */ new Set(["-h", "--help"]), _ = Object.freeze({
+		owner: i,
+		name: c,
+		description: s,
+		parameters: Object.freeze(d),
+		aliases: p,
+		options: m,
+		examples: h
+	}), v = { signal: a };
+	return n.set(_, v), {
+		alias(...e) {
+			for (let n of e) {
+				if (t(n), n === c || p.includes(n)) throw Error("重复别名 " + n);
+				p.push(n);
+			}
+			return this;
+		},
+		option(e, t, n) {
+			let i = r(e, t, n);
+			if (m.some((t) => t.key === e)) throw Error("重复选项 " + e);
+			for (let e of i.flags) {
+				if (g.has(e) || e.startsWith("--no-")) throw Error("重复或保留的选项 " + e);
+				g.add(e);
+			}
+			return m.push(i), this;
+		},
+		example(e) {
+			return h.push(e), this;
+		},
+		action(e) {
+			if (v.handler) throw Error("指令已绑定处理器 " + c);
+			v.handler = e;
+		}
+	};
+}
 // src/registry.ts
-var e = {
+var s = {
 	owner: "pi-bot-command",
 	name: "help",
 	aliases: ["帮助"],
@@ -14,103 +112,103 @@ var e = {
 	options: [],
 	examples: ["help help"]
 };
-function t(e, t) {
+function c(e, t) {
 	return [e + t.name, ...t.parameters.map((e) => e.syntax)].join(" ");
 }
-function n(e, n) {
-	let r = ["用法：" + t(e, n)];
-	n.description && r.push(n.description), n.aliases.length && r.push("别名：" + n.aliases.join("、")), r.push("选项：");
-	for (let e of n.options) {
+function l(e, t) {
+	let n = ["用法：" + c(e, t)];
+	t.description && n.push(t.description), t.aliases.length && n.push("别名：" + t.aliases.join("、")), n.push("选项：");
+	for (let e of t.options) {
 		let t = e.flags.join(", ") + (e.value ? " " + e.value.syntax : "");
-		r.push("  " + t + (e.description ? "  " + e.description : ""));
+		n.push("  " + t + (e.description ? "  " + e.description : ""));
 	}
-	return r.push("  -h, --help  查看帮助"), n.examples.length && r.push("示例：", ...n.examples.map((t) => "  " + e + t)), r.join("\n");
+	return n.push("  -h, --help  查看帮助"), t.examples.length && n.push("示例：", ...t.examples.map((t) => "  " + e + t)), n.join("\n");
 }
-var r = class extends Error {};
-function i(e, t) {
+var u = class extends Error {};
+function d(e, t) {
 	if (e.type === "segment") {
-		if (typeof t != "object") throw new r(e.name + " 需要非文本消息段");
+		if (typeof t != "object") throw new u(e.name + " 需要非文本消息段");
 		return t;
 	}
-	if (typeof t != "string") throw new r(e.name + " 需要文本");
+	if (typeof t != "string") throw new u(e.name + " 需要文本");
 	if (e.type === "string" || e.type === "text") return t;
 	let n = Number(t);
-	if (!t.trim() || !Number.isFinite(n)) throw new r(e.name + " 需要有效数字");
-	if (e.type === "integer" && !Number.isSafeInteger(n)) throw new r(e.name + " 需要安全整数");
+	if (!t.trim() || !Number.isFinite(n)) throw new u(e.name + " 需要有效数字");
+	if (e.type === "integer" && !Number.isSafeInteger(n)) throw new u(e.name + " 需要安全整数");
 	return n;
 }
-function a(e, t) {
-	let n = [], a = 0;
-	for (let o of e) {
-		if (a >= t.length) {
-			if (o.required) throw new r("缺少参数 " + o.name);
+function f(e, t) {
+	let n = [], r = 0;
+	for (let i of e) {
+		if (r >= t.length) {
+			if (i.required) throw new u("缺少参数 " + i.name);
 			break;
 		}
-		if (o.type === "text") n.push(t.slice(a).map((e) => i(o, e)).join(" ")), a = t.length;
-		else if (o.rest) for (; a < t.length;) n.push(i(o, t[a++]));
-		else n.push(i(o, t[a++]));
+		if (i.type === "text") n.push(t.slice(r).map((e) => d(i, e)).join(" ")), r = t.length;
+		else if (i.rest) for (; r < t.length;) n.push(d(i, t[r++]));
+		else n.push(d(i, t[r++]));
 	}
-	if (a < t.length) throw new r("位置参数过多");
+	if (r < t.length) throw new u("位置参数过多");
 	return Object.freeze(n);
 }
-function o(e, t) {
-	let { event: o } = e, s = new Map(t.options.flatMap((e) => e.flags.map((t) => [t, e]))), { args: c, flags: l } = e.read((e) => !!s.get(e)?.value, t.parameters.findIndex((e) => e.type === "text"));
-	if (l.some(({ flag: e, value: t }) => (e === "-h" || e === "--help") && t === !0)) return n(o.prefix, t);
-	let u = Object.create(null);
-	for (let { flag: e, value: t } of l) {
-		let n = s.get(e);
-		if (!n) throw new r("未知选项 " + e);
-		let a = n.value;
-		if (!a) {
-			if (typeof t != "boolean") throw new r(e + " 是开关，不接受参数");
-			u[n.key] = t;
-		} else if (typeof t == "string") u[n.key] = i(a, t);
-		else if (t && !a.required) u[n.key] = !0;
-		else throw new r(e + " 需要参数 " + a.name);
+function p(e, t) {
+	let { event: n } = e, r = new Map(t.options.flatMap((e) => e.flags.map((t) => [t, e]))), { args: i, flags: a } = e.read((e) => !!r.get(e)?.value, t.parameters.findIndex((e) => e.type === "text"));
+	if (a.some(({ flag: e, value: t }) => (e === "-h" || e === "--help") && t === !0)) return l(n.prefix, t);
+	let o = Object.create(null);
+	for (let { flag: e, value: t } of a) {
+		let n = r.get(e);
+		if (!n) throw new u("未知选项 " + e);
+		let i = n.value;
+		if (!i) {
+			if (typeof t != "boolean") throw new u(e + " 是开关，不接受参数");
+			o[n.key] = t;
+		} else if (typeof t == "string") o[n.key] = d(i, t);
+		else if (t && !i.required) o[n.key] = !0;
+		else throw new u(e + " 需要参数 " + i.name);
 	}
 	return Object.freeze({
-		...o,
+		...n,
 		name: t.name,
 		definition: t,
-		args: a(t.parameters, c),
-		options: Object.freeze(u)
+		args: f(t.parameters, i),
+		options: Object.freeze(o)
 	});
 }
-function s(i, a) {
-	let { event: s } = i, { prefix: c, name: l } = s, u = /* @__PURE__ */ new Map();
-	for (let e of a) for (let t of [e.name, ...e.aliases]) u.set(t, u.has(t) ? null : e);
-	for (let t of [e.name, ...e.aliases]) u.set(t, e);
-	let d = u.get(l);
-	if (d === void 0) return s;
-	let f = (e) => "指令名冲突：" + e;
-	if (!d) return f(l);
+function m(e, t) {
+	let { event: n } = e, { prefix: r, name: i } = n, a = /* @__PURE__ */ new Map();
+	for (let e of t) for (let t of [e.name, ...e.aliases]) a.set(t, a.has(t) ? null : e);
+	for (let e of [s.name, ...s.aliases]) a.set(e, s);
+	let o = a.get(i);
+	if (o === void 0) return n;
+	let d = (e) => "指令名冲突：" + e;
+	if (!o) return d(i);
 	try {
-		let t = o(i, d);
-		if (typeof t == "string" || d !== e) return t;
-		let r = t.args[0];
-		if (typeof r == "string") {
-			let e = u.get(r);
-			return e === null ? f(r) : e ? n(c, e) : "未找到指令：" + r;
+		let n = p(e, o);
+		if (typeof n == "string" || o !== s) return n;
+		let i = n.args[0];
+		if (typeof i == "string") {
+			let e = a.get(i);
+			return e === null ? d(i) : e ? l(r, e) : "未找到指令：" + i;
 		}
-		let s = ["可用指令："], l = /* @__PURE__ */ new Set([e.name, ...a.map((e) => e.name)]);
-		for (let e of [...l].sort()) {
-			let t = u.get(e);
-			s.push(t ? c + e + (t.description ? "  " + t.description : "") : f(e));
+		let c = ["可用指令："], u = /* @__PURE__ */ new Set([s.name, ...t.map((e) => e.name)]);
+		for (let e of [...u].sort()) {
+			let t = a.get(e);
+			c.push(t ? r + e + (t.description ? "  " + t.description : "") : d(e));
 		}
-		return s.push("发送 " + c + "help 指令名 查看详细用法。"), s.join("\n");
+		return c.push("发送 " + r + "help 指令名 查看详细用法。"), c.join("\n");
 	} catch (e) {
-		if (!(e instanceof r)) throw e;
-		return e.message + "\n用法：" + t(c, d) + "\n查看帮助：" + c + "help " + l;
+		if (!(e instanceof u)) throw e;
+		return e.message + "\n用法：" + c(r, o) + "\n查看帮助：" + r + "help " + i;
 	}
 }
 // src/parse.ts
-var c = /* @__PURE__ */ new Map([
+var h = /* @__PURE__ */ new Map([
 	["\"", "\""],
 	["'", "'"],
 	["“", "”"],
 	["‘", "’"]
 ]);
-function l(e) {
+function g(e) {
 	if (!e.segments) return [e.text];
 	let t = [];
 	for (let n of e.segments) {
@@ -119,7 +217,7 @@ function l(e) {
 	}
 	return t;
 }
-function u(e, t) {
+function _(e, t) {
 	let n = "", r = !1, i = !1, a;
 	function o() {
 		r && t.push({
@@ -136,13 +234,13 @@ function u(e, t) {
 		else if (/\s/.test(s)) {
 			o();
 			continue;
-		} else c.has(s) && (!r || n.endsWith("=")) ? (r || (i = !0), a = c.get(s)) : n += s;
+		} else h.has(s) && (!r || n.endsWith("=")) ? (r || (i = !0), a = h.get(s)) : n += s;
 		r = !0;
 	}
 	return o(), !a;
 }
-var d = /^(?:--([\p{L}_][\p{L}\p{N}_.-]*)|-([a-zA-Z]+))(?:=([\s\S]*))?$/u;
-function f(e, t, n = -1) {
+var v = /^(?:--([\p{L}_][\p{L}\p{N}_.-]*)|-([a-zA-Z]+))(?:=([\s\S]*))?$/u;
+function y(e, t, n = -1) {
 	let r = [], i = [], a = !1;
 	for (let o = 0; o < e.length; o++) {
 		let { value: s, literal: c } = e[o];
@@ -154,34 +252,34 @@ function f(e, t, n = -1) {
 			a = !0;
 			continue;
 		}
-		let l = d.exec(s);
+		let l = v.exec(s);
 		if (!l) {
 			r.push(s);
 			continue;
 		}
-		let [, u, f, p] = l;
-		if (u?.startsWith("no-") && u.length > 3 && p === void 0) {
+		let [, u, d, f] = l;
+		if (u?.startsWith("no-") && u.length > 3 && f === void 0) {
 			i.push({
 				flag: "--" + u.slice(3),
 				value: !1
 			});
 			continue;
 		}
-		let m = u ? "--" + u : "-" + f.at(-1);
-		if (f) for (let e of f.slice(0, -1)) i.push({
+		let p = u ? "--" + u : "-" + d.at(-1);
+		if (d) for (let e of d.slice(0, -1)) i.push({
 			flag: "-" + e,
 			value: !0
 		});
-		let h = e[o + 1];
-		p === void 0 ? t(m) && h && typeof h.value == "string" && (h.literal || h.value !== "--" && !d.test(h.value)) ? (i.push({
-			flag: m,
-			value: h.value
+		let m = e[o + 1];
+		f === void 0 ? t(p) && m && typeof m.value == "string" && (m.literal || m.value !== "--" && !v.test(m.value)) ? (i.push({
+			flag: p,
+			value: m.value
 		}), o++) : i.push({
-			flag: m,
+			flag: p,
 			value: !0
 		}) : i.push({
-			flag: m,
-			value: p
+			flag: p,
+			value: f
 		});
 	}
 	return {
@@ -189,11 +287,11 @@ function f(e, t, n = -1) {
 		flags: i
 	};
 }
-function p(e) {
+function b(e) {
 	return e.replace(/^--?/, "");
 }
-function m(e, t) {
-	let n = l(e), r = n[0];
+function x(e, t) {
+	let n = g(e), r = n[0];
 	if (typeof r != "string") return;
 	let i = t.find((e) => r.startsWith(e));
 	if (!i) return;
@@ -205,10 +303,10 @@ function m(e, t) {
 		value: e,
 		literal: !0
 	});
-	else if (!u(e, c)) return;
-	let d = (e, t) => f(c, e, t), m = (...e) => {
-		let t = new Set(e), { args: n, flags: r } = d((e) => t.has(p(e))), i = Object.create(null);
-		for (let { flag: e, value: t } of r) i[p(e)] = t;
+	else if (!_(e, c)) return;
+	let l = (e, t) => y(c, e, t), u = (...e) => {
+		let t = new Set(e), { args: n, flags: r } = l((e) => t.has(b(e))), i = Object.create(null);
+		for (let { flag: e, value: t } of r) i[b(e)] = t;
 		return {
 			args: Object.freeze(n),
 			options: Object.freeze(i)
@@ -221,24 +319,41 @@ function m(e, t) {
 			name: o,
 			invoked: o,
 			rawArgs: e.text.slice(r.length - s.length).trim(),
-			...m(),
-			withValues: m
+			...u(),
+			withValues: u
 		}),
-		read: d
+		read: l
 	};
 }
 // src/index.ts
-var h = { setup(e) {
+var S = { setup(e) {
 	let t = String(e.values.prefix).split(/\r?\n/).map((e) => e.trim()).filter(Boolean).sort((e, t) => t.length - e.length);
-	e.use("bot.message", async (n, r, i) => {
-		let a = m(n, t);
-		if (!a) return r();
-		let o = [];
-		await e.emit("command.collect", { register(e) {
-			o.push(e);
-		} }, i.signal), i.signal.throwIfAborted();
-		let c = s(a, o);
-		if (typeof c == "string" ? await n.reply(c) : await e.emit("bot.command", c, i.signal), !e.values.consume) return r();
+	e.events?.register("command.collect"), e.events?.register("bot.command");
+	let n = /* @__PURE__ */ new Map();
+	e.on("bot.command", async (t, r) => {
+		if (r.origin !== e.id || !t.definition) return;
+		let i = n.get(t.definition);
+		i && await a(i, t, r.signal);
+	}), e.use("bot.message", async (r, a, s) => {
+		let c = x(r, t);
+		if (!c) return a();
+		let l = [], u = /* @__PURE__ */ new Map(), d = Object.assign((e, t, n) => o(u, e, t, n), { register(e) {
+			l.push(e);
+		} });
+		await e.emit("command.collect", d, s.signal), s.signal.throwIfAborted();
+		for (let [e, t] of u) t.signal.aborted || l.push(i(e));
+		let f = m(c, l);
+		if (typeof f == "string") await r.reply(f);
+		else {
+			let t = f.definition, r = t && u.get(t), i = r ? AbortSignal.any([s.signal, r.signal]) : s.signal;
+			t && r?.handler && n.set(t, r.handler);
+			try {
+				await e.emit("bot.command", f, i);
+			} finally {
+				t && n.delete(t);
+			}
+		}
+		if (!e.values.consume) return a();
 	}, 100);
 } };
-export { h as default };
+export { S as default };

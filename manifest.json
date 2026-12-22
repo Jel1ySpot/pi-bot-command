@@ -2,7 +2,7 @@
   "api": 1,
   "id": "pi-bot-command",
   "name": "指令前置",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "解析带前缀的 Bot 消息，支持插件注册指令、别名、参数和选项，自动生成帮助并广播 bot.command。",
   "settings": {
     "prefix": {
