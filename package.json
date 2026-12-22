@@ -1,0 +1,21 @@
+{
+  "name": "pi-bot-command",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node dev.mjs",
+    "check": "tsc --noEmit",
+    "build": "npm run check && vite build",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "test:nano": "npm run build && node --import tsx tests/nano.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "chokidar": "^6.0.1",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
+    "typescript": "~7.1.2",
+    "vite": "^8.4.5"
+  }
+}
