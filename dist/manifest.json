@@ -1,0 +1,26 @@
+{
+  "api": 1,
+  "id": "pi-bot-command",
+  "name": "指令前置",
+  "version": "0.1.0",
+  "description": "识别带前缀的 Bot 消息，解析指令名、参数和选项，向业务插件广播 bot.command。",
+  "settings": {
+    "prefix": {
+      "label": "指令前缀",
+      "type": "textarea",
+      "required": true,
+      "default": "/",
+      "description": "每行一个，按字面匹配消息开头。重叠时优先使用最长前缀。"
+    },
+    "consume": {
+      "label": "拦截指令消息",
+      "type": "boolean",
+      "default": true,
+      "description": "开启后，成功解析的指令不再传给普通消息监听器（包括消息中心），即使没有插件处理该指令。"
+    }
+  },
+  "files": {
+    "plugin.js": "596f87befb0cb871ab2221b6c7b6357754d0477729b08ea31be964c9d103e72b",
+    "assets/command.ts": "fec90093325313ff732a590541ec67a5ceb5f48d59421d328bc3bb6a3e1101b6"
+  }
+}
