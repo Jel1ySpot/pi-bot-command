@@ -2,6 +2,16 @@
 
 `pi-bot-command` 从 `bot.message` 识别带前缀的指令，解析并校验参数，向业务插件广播 `bot.command`。注册语法参考 [Koishi 指令开发](https://koishi.chat/zh-CN/guide/basic/command) 和 [帮助插件](https://koishi.chat/zh-CN/plugins/common/help)。
 
+## 安装
+
+请先升级到 [Pi Bot v0.7.0](https://github.com/Jel1ySpot/pi-bot/releases/tag/v0.7.0) 或更高版本。在「插件 → 插件市场」搜索「指令前置」，确认来源和摘要后安装并启用。也可在「安装插件 → GitHub 安装」中粘贴以下清单地址。
+
+```text
+https://raw.githubusercontent.com/Jel1ySpot/pi-bot-command/main/dist/manifest.json
+```
+
+向已连接的 Bot 发送 `/help` 查看指令列表。安装地址跟踪 main 分支，固定版本可使用 [v0.4.0 清单](https://raw.githubusercontent.com/Jel1ySpot/pi-bot-command/v0.4.0/dist/manifest.json)。
+
 ## 通过事件注册指令
 
 指令插件 0.4.0 需要支持 `subscribers()` 和 `emitTo()` 的 Pi Bot 宿主。升级时请先更新宿主。已有的业务插件可以继续使用原来的 `command.collect` 监听器。业务插件只需要自己的 SDK，注册函数由 `command.collect` 事件传入，无需引入 `command.ts` 或安装 npm 包。
