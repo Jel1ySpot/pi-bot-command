@@ -32,6 +32,7 @@ export function commandRegistry(ctx: Context) {
       if (!installed || ctx.signal.aborted) return
       for (const def of entries.keys()) bindings.delete(def)
       resolve = createResolver(bindings.keys())
+      ctx.log?.info(`已移除插件 ${id} 的 ${entries.size} 条指令`)
     }
     owners.set(id, remove)
 
@@ -76,8 +77,12 @@ export function commandRegistry(ctx: Context) {
       for (const [def, binding] of entries) bindings.set(def, binding)
       resolve = next
       installed = true
+      ctx.log?.info(`已注册插件 ${id} 的 ${entries.size} 条指令`)
     } catch {
-      if (!signal.aborted && !ctx.signal.aborted) console.warn("指令注册失败", id)
+      if (!signal.aborted && !ctx.signal.aborted) {
+        if (ctx.log) ctx.log.warn(`插件 ${id} 的指令注册失败，本批声明未生效`)
+        else console.warn("指令注册失败", id)
+      }
     } finally {
       open = false
       if (!installed) remove()

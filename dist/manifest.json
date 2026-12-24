@@ -20,7 +20,7 @@
     }
   },
   "files": {
-    "plugin.cjs": "f884c6537e165624a094d68b20bc16e9aa943bd8bb51e3828f34405fdbe2f0bd",
+    "plugin.cjs": "a293ff33788a3a24a92333858b2e2e5389d665f416916fc551d31ba34131bdfd",
     "assets/command.ts": "dcb559e9dc1c049f227fa3d165e7f09a05ea30e448cc8e266accd6a2d8012168"
   }
 }

@@ -66,6 +66,12 @@ try {
   ])
   const manifest = JSON.parse(await readFile("dist/manifest.json", "utf8"))
   const { id } = manifest
+  const app = await client.settings.get("$app")
+  await client.settings.update(
+    "$app",
+    { logging: { ...app.values.logging, level: "debug" } },
+    app.revision,
+  )
   const files = {}
   for (const name of Object.keys(manifest.files)) files[name] = await readFile("dist/" + name)
   const { token } = await client.plugins.develop(id)
@@ -222,6 +228,17 @@ try {
   assert.equal((await events())[0]?.[2], "wait")
   await client.plugins.disable(id)
   await pending
+  const { entries } = await client.call("webui", "logs", { limit: 500 })
+  const logs = entries.filter((entry) => entry.source === id)
+  assert.ok(logs.some((entry) => entry.message.includes("已注册插件 business")))
+  assert.ok(logs.some((entry) => entry.message.includes("已移除插件 business")))
+  assert.ok(
+    logs.some(
+      (entry) => entry.level === "debug" && entry.message.includes("business 的指令分发完成"),
+    ),
+  )
+  assert.ok(!logs.some((entry) => entry.level === "error"))
+  assert.doesNotMatch(JSON.stringify(logs), /你好 世界|--scale|计算两数之和|加 = 20/)
   assert.ok((await events()).includes("cancelled"))
   assert.deepEqual(await send("!!help"), ["plain:!!help"])
   console.log("NanoJS 已通过开发包校验、事件广播、引用回复、配置更新、重载、停用与取消测试")

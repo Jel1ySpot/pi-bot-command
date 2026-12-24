@@ -83,7 +83,14 @@ test("中间件优先匹配最长前缀，等待广播完成并传递取消信�
   let middleware!: Middleware<"bot.message">
   const controller = new AbortController()
   const calls: string[] = []
+  const logs: string[] = []
   plugin.setup({
+    signal: controller.signal,
+    log: {
+      info: (s: string) => logs.push("info " + s),
+      debug: (s: string) => logs.push("debug " + s),
+      error: (s: string) => logs.push("error " + s),
+    },
     on() {},
     dispose() {},
     events: {
@@ -126,4 +133,9 @@ test("中间件优先匹配最长前缀，等待广播完成并传递取消信�
   await send('!say "oops')
   await assert.rejects(send("!fail"), /listener failed/)
   assert.deepEqual(calls, ["next", "!!", "echo", "next", "next", "!", "fail"])
+  assert.deepEqual(logs.slice(1), ["debug 未注册指令广播完成", "error 未注册指令广播失败"])
+  assert.doesNotMatch(logs.join(" "), /echo|ok|fail|alice|!!/)
+  controller.abort()
+  await assert.rejects(send("!fail"), /listener failed/)
+  assert.equal(logs.length, 3)
 })
