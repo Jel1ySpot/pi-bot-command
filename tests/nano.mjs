@@ -75,7 +75,7 @@ try {
     logLevel: "warn",
     build: {
       write: false,
-      lib: { entry: "tests/consumer.ts", formats: ["es"] },
+      lib: { entry: "tests/consumer.ts", formats: ["cjs"] },
     },
   })
   const js = Buffer.from((Array.isArray(consumer) ? consumer[0] : consumer).output[0].code)
@@ -88,9 +88,9 @@ try {
       name: "business",
       version: "0.1.0",
       description: "",
-      files: { "plugin.js": createHash("sha256").update(js).digest("hex") },
+      files: { "plugin.cjs": createHash("sha256").update(js).digest("hex") },
     },
-    { "plugin.js": js },
+    { "plugin.cjs": js },
   )
   const count = () => client.call("business", "registrations")
   assert.equal(await count(), 0)

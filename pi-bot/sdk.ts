@@ -333,7 +333,7 @@ export type Manifest = {
   name: string
   version: string
   description: string
-  /** relative paths mapped to lowercase SHA-256 digests, including plugin.js */
+  /** relative paths mapped to lowercase SHA-256 digests, including plugin.cjs or legacy plugin.js */
   files: Record<string, string>
   settings?: Settings
   modelProvider?: "single" | "multi"

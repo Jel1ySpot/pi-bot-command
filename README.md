@@ -4,7 +4,7 @@
 
 ## 安装
 
-请先升级到 [Pi Bot v0.7.0](https://github.com/Jel1ySpot/pi-bot/releases/tag/v0.7.0) 或更高版本。在「插件 → 插件市场」搜索「指令前置」，确认来源和摘要后安装并启用。也可在「安装插件 → GitHub 安装」中粘贴以下清单地址。
+请先升级到 [Pi Bot v0.9.0](https://github.com/Jel1ySpot/pi-bot/releases/tag/v0.9.0) 或更高版本。在「插件 → 插件市场」搜索「指令前置」，确认来源和摘要后安装并启用。也可在「安装插件 → GitHub 安装」中粘贴以下清单地址。
 
 ```text
 https://raw.githubusercontent.com/Jel1ySpot/pi-bot-command/main/dist/manifest.json
@@ -106,6 +106,6 @@ npm run build
 npm run test:nano
 ```
 
-`npm run build` 包含类型检查，生成可发布的 `dist/manifest.json`、`dist/plugin.js` 和 `dist/assets/command.ts`。GitHub 安装使用发布后的 `dist/manifest.json` 的 Raw HTTPS 地址。
+`npm run build` 包含类型检查，生成可发布的 `dist/manifest.json`、`dist/plugin.cjs` 和 `dist/assets/command.ts`。GitHub 安装使用发布后的 `dist/manifest.json` 的 Raw HTTPS 地址。
 
 `npm run test:nano` 依赖相邻的 `../pi-bot` 源码与已构建的 `dist-nano/pi-bot`。测试重新构建插件，在临时目录和随机回环端口启动独立宿主，验证生产包、Vite 开发包、模拟 Bot、跨插件回复、注册次数、启停、取消、热重载与卸载清理。
