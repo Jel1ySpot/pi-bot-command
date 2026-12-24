@@ -10,7 +10,7 @@
 https://raw.githubusercontent.com/Jel1ySpot/pi-bot-command/main/dist/manifest.json
 ```
 
-向已连接的 Bot 发送 `/help` 查看指令列表。安装地址跟踪 main 分支，固定版本可使用 [v0.4.0 清单](https://raw.githubusercontent.com/Jel1ySpot/pi-bot-command/v0.4.0/dist/manifest.json)。
+向已连接的 Bot 发送 `/help` 查看指令列表。安装地址跟踪 main 分支，固定版本可使用 [v0.5.0 清单](https://raw.githubusercontent.com/Jel1ySpot/pi-bot-command/v0.5.0/dist/manifest.json)。
 
 ## 通过事件注册指令
 
