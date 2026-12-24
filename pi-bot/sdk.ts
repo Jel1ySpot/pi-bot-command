@@ -3,6 +3,7 @@ import type {
   MediaSegment,
   Member,
   Face,
+  Sticker,
   CustomSegment,
   SegmentForm,
   ExpandedMessage,
@@ -75,11 +76,16 @@ export type AgentCheckpoint = {
   maxCalls: number
   state?: unknown
 }
+/** Provider options for a single model request, also available to round hooks. */
+export type ModelOptions = Record<string, unknown> & {
+  /** Chat Completions wire format. Use { type: "json_object" } and ask for JSON in the prompt. */
+  response_format?: { type: string; [key: string]: unknown }
+}
 export type ContextConfig = Selection & {
   model: string
   conversation?: string
   messages?: Message[]
-  options?: Record<string, unknown>
+  options?: ModelOptions
 }
 export type ContextOverrides = Partial<Omit<ContextConfig, "messages">>
 export type ContextInvocation = ContextOverrides & {
@@ -135,7 +141,7 @@ export type RoundDraft = {
   messages: Message[]
   skills: string[]
   tools: string[]
-  options: Record<string, unknown>
+  options: ModelOptions
 }
 export type ContextDraft = RoundDraft & {
   system(content: string): void
@@ -146,7 +152,7 @@ export type SelectionPatch = string[] | { add?: string[]; remove?: string[] }
 export type ContextPatch = {
   messages?: Message[]
   model?: string
-  options?: Record<string, unknown>
+  options?: ModelOptions
   skills?: SelectionPatch
   tools?: SelectionPatch
 }
@@ -158,7 +164,7 @@ export type ModelRequest = Selection & {
   conversation?: string
   model: string
   messages: Message[]
-  options?: Record<string, unknown>
+  options?: ModelOptions
   delta?: (text: string) => void
 }
 export type Address = { bot: string; channel: string; thread?: string }
@@ -170,6 +176,7 @@ export type BotStatus = {
   contacts: boolean
   segments?: Segment["type"][]
   faces?: Face[]
+  stickers?: Sticker[]
   members?: boolean
   standalone?: Segment["type"][]
   forms?: SegmentForm[]
@@ -179,6 +186,7 @@ export type BotOptions = {
   status?: () => Omit<BotStatus, "contacts">
   contacts?: (signal: AbortSignal) => Maybe<BotContact[]>
   members?: (address: Address, signal: AbortSignal) => Maybe<Member[]>
+  /** Resolve a platform reference to media data. Stickers require an image source. */
   media?: (part: MediaSegment, address: Address, signal: AbortSignal) => Maybe<string>
   expand?: (part: CustomSegment, address: Address, signal: AbortSignal) => Maybe<ExpandedMessage[]>
 }
@@ -333,10 +341,24 @@ export type Manifest = {
   name: string
   version: string
   description: string
-  /** relative paths mapped to lowercase SHA-256 digests, including plugin.cjs or legacy plugin.js */
+  /** Optional image in files, e.g. "assets/icon.svg". */
+  icon?: string
+  /** Relative paths to lowercase SHA-256 digests. Bundles have one entry: plugin.cjs or legacy plugin.js (ESM). */
   files: Record<string, string>
   settings?: Settings
   modelProvider?: "single" | "multi"
+}
+export function pluginEntry(manifest: Manifest) {
+  return Object.hasOwn(manifest.files, "plugin.cjs") ? "plugin.cjs" : "plugin.js"
+}
+/** Also check persisted manifests installed before icon validation was introduced. */
+export function pluginIcon({ icon, files }: Manifest) {
+  if (
+    typeof icon === "string" &&
+    /^assets\/(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.(?:svg|png|jpe?g|webp|gif)$/i.test(icon) &&
+    Object.hasOwn(files, icon)
+  )
+    return icon
 }
 export type Extension = {
   position?: "before" | "after"
@@ -403,6 +425,33 @@ export type Snapshot = {
   threads: Thread[]
   preferences: Omit<InferSettings<typeof import("./settings").appSchema>, "proxy">
 }
+export const logLevels = ["debug", "info", "warn", "error"] as const
+export type LogLevel = (typeof logLevels)[number]
+export type Logger = { readonly [K in LogLevel]: (message: string) => void }
+export type LogEntry = {
+  time: number
+  level: LogLevel
+  source: string
+  message: string
+}
+/** webui/logs accepts { limit?: number } (1–1000). Only the active file, newest first. */
+export type HostLogs = {
+  entries: LogEntry[]
+  settings: InferSettings<typeof import("./settings").appSchema>["logging"]
+  failure?: string
+}
+/** webui/monitor via Client.call. CPU and memory are host percentages, sizes are bytes. */
+export type HostMonitor = {
+  version: string
+  runtime: string
+  platform: string
+  uptime: number // seconds
+  cores: number
+  total: number
+  rss: number
+  heap: number
+  samples: { time: number; cpu: number | null; memory: number }[]
+}
 /** Built-in webui actions via Client.call. Only the standalone WebUI host can install updates. */
 export type HostUpdate = {
   current: string
@@ -425,6 +474,8 @@ export type WebMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "
 /** request.signal tracks the transport. The client and signal also stop on plugin unload. */
 export type WebHandler = (request: Request, client: Client, signal: AbortSignal) => Maybe<Response>
 export interface Context {
+  /** Scoped to this plugin instance. Never include credentials or private message content. */
+  readonly log: Logger
   readonly events: EventRegistry
   readonly client: Client
   /** Server-side HTTP requests using this runtime's current proxy. Pass the caller's signal. */
@@ -489,6 +540,7 @@ export interface Context {
   ui(extension: Extension): void
   route(method: WebMethod, path: string, handler: WebHandler): void
   action(name: string, fn: (body: unknown, signal: AbortSignal) => Maybe<unknown>): void
+  /** Runs in reverse registration order before the host removes the CJS entry from its cache and parent. */
   dispose(fn: () => Maybe<void>): void
 }
 export type PluginInfo = {
